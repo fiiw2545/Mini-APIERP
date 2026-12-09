@@ -114,7 +114,7 @@ curl -X POST http://localhost:3000/api/sales/orders \
 
 ```bash
 npm test            # vitest กับ Postgres จริง
-npx tsc --noEmit    # ตรวจ type
+npm run typecheck   # ตรวจ type (รัน next typegen ก่อน)
 npm run lint
 npm run build
 ```
@@ -130,3 +130,4 @@ CI (GitHub Actions) รัน type check, lint, เทสต์ และ build 
 
 - `npm run dev` อาจล้มด้วย `EPERM ... rename ... .next/dev` ถ้าโปรแกรมอื่น (เช่น antivirus) ล็อกไฟล์ใน `.next` — ลองยกเว้นโฟลเดอร์ `.next` หรือใช้ `npm run build && npm start`
 - ถ้า `vitest` แจ้ง `Cannot find native binding` ให้รัน `npm i --no-save @rolldown/binding-win32-x64-msvc@<เวอร์ชันเดียวกับ rolldown>` (บั๊ก optional dependency ของ npm)
+- `package-lock.json` สร้างด้วย Linux ให้มีแพ็กเกจ native ครบทุกแพลตฟอร์ม ถ้าต้องสร้างใหม่ให้รัน `npm install --package-lock-only` บน Linux/WSL/Docker แทนการรันบน Windows ตรงๆ ไม่เช่นนั้น `npm ci` บน CI อาจล้มด้วย `Missing: ... from lock file`
