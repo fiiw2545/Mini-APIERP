@@ -1,36 +1,132 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Mini ERP API
 
-## Getting Started
+REST API ระบบ ERP ขนาดเล็กแบบ **หลายผู้เช่า (multi-tenant)** สำหรับสินค้า สต็อก ใบขาย ใบสั่งซื้อ และผู้ขาย
+สร้างด้วย Next.js 16 (App Router) + Prisma 7 + PostgreSQL
 
-First, run the development server:
+- ทุก request ต้องแนบ API key (`Authorization: Bearer <key>`) และ key หนึ่งอันเป็นของ tenant เดียว
+- ข้อมูลทุกตารางผูก `tenantId` — tenant หนึ่งมองไม่เห็นหรือแก้ข้อมูลของอีก tenant ไม่ได้
+- ทุกการเปลี่ยนแปลงข้อมูลบันทึก audit log ใน transaction เดียวกัน
+- สต็อกเปลี่ยนผ่าน `StockMovement` เสมอ (ขาย/รับ/ปรับยอด/คืน) ป้องกันขายเกินสต็อกแม้ส่งพร้อมกัน
+
+## เริ่มต้นใช้งาน
+
+ต้องมี Node.js 20.9+ และ Docker
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install                 # ติดตั้ง และรัน prisma generate อัตโนมัติ
+cp .env.example .env        # แล้วแก้รหัสผ่านใน .env (POSTGRES_PASSWORD และ DATABASE_URL ต้องตรงกัน)
+docker compose up -d db     # เปิด Postgres 17
+npm run db:migrate          # สร้างตาราง
+npm run tenant:create       # สร้าง tenant ชื่อ DEFAULT
+npm run key:create -- my-client "products:read,products:write" 90 DEFAULT
+npm run dev                 # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`key:create` แสดง API key **ครั้งเดียว** ในฐานข้อมูลเก็บเฉพาะ hash (SHA-256)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+ตรวจว่าระบบพร้อม:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+curl http://localhost:3000/api/health
+curl http://localhost:3000/api/products -H "Authorization: Bearer <key>"
+```
 
-## Learn More
+## จัดการ tenant และ API key
 
-To learn more about Next.js, take a look at the following resources:
+| คำสั่ง | ความหมาย |
+| --- | --- |
+| `npm run tenant:create -- ACME "Acme Co."` | สร้าง tenant (รหัสเป็น A-Z, 0-9, `_`, `-`) |
+| `npm run key:create -- <ชื่อ> "<scope,scope>" <วันหมดอายุ> <รหัส tenant>` | สร้าง key ใหม่ |
+| `npm run key:list` | ดูรายการ key |
+| `npm run key:revoke -- <id>` | ยกเลิก key |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Endpoint และ scope
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+key ต้องมี scope ที่ตรงกับ endpoint ไม่เช่นนั้นได้ `403`
 
-## Deploy on Vercel
+| Method | Path | Scope |
+| --- | --- | --- |
+| GET | `/api/health` | ไม่ต้องใช้ key |
+| GET, POST | `/api/products` | `products:read`, `products:write` |
+| GET, PATCH | `/api/products/{id}` | `products:read`, `products:write` |
+| GET, POST | `/api/suppliers` | `suppliers:read`, `suppliers:write` |
+| GET, PATCH | `/api/suppliers/{id}` | `suppliers:read`, `suppliers:write` |
+| GET, POST | `/api/purchase-orders` | `purchase-orders:read`, `purchase-orders:write` |
+| GET, PATCH | `/api/purchase-orders/{id}` | `purchase-orders:read`, `purchase-orders:write` (แก้ได้เฉพาะ DRAFT) |
+| POST | `/api/purchase-orders/{id}/confirm` | `purchase-orders:confirm` |
+| POST | `/api/purchase-orders/{id}/cancel` | `purchase-orders:cancel` (ก่อนรับของเท่านั้น) |
+| POST | `/api/purchase-orders/{id}/receipts` | `receipts:write` |
+| GET, POST | `/api/sales/orders` | `sales:read`, `sales:write` |
+| GET | `/api/sales/orders/{id}` | `sales:read` |
+| POST | `/api/sales/orders/{id}/cancel` | `sales:cancel` (คืนสต็อกให้) |
+| POST | `/api/stock/receipts` | `receipts:write` |
+| POST | `/api/stock/adjustments` | `stock:adjust` (ส่ง `delta` หรือ `newStock` อย่างใดอย่างหนึ่ง และ `note`) |
+| GET | `/api/stock/movements` | `stock:read` |
+| GET | `/api/reports/stock` | `reports:read` |
+| GET | `/api/audit-logs` | `audit:read` |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+รายการ (`GET` ที่เป็น list) รองรับ `?page=1&limit=20` (limit สูงสุด 100) และตัวกรองเฉพาะ endpoint เช่น `q`, `isActive`, `status`, `from`, `to`
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### ตัวอย่าง
+
+```bash
+# สร้างสินค้า
+curl -X POST http://localhost:3000/api/products \
+  -H "Authorization: Bearer <key>" -H "Content-Type: application/json" \
+  -d '{"sku":"A-1","name":"Widget","price":"19.90","reorderLevel":5}'
+
+# รับสต็อกเข้า
+curl -X POST http://localhost:3000/api/stock/receipts \
+  -H "Authorization: Bearer <key>" -H "Content-Type: application/json" \
+  -d '{"productId":"<id>","quantity":20}'
+
+# ขายสินค้า
+curl -X POST http://localhost:3000/api/sales/orders \
+  -H "Authorization: Bearer <key>" -H "Content-Type: application/json" \
+  -d '{"items":[{"productId":"<id>","quantity":2}]}'
+```
+
+### รูปแบบ response
+
+- สำเร็จ: `{ "data": ... }` (list มี `pagination: { page, limit, total, totalPages }`)
+- ผิดพลาด: `{ "error": "ข้อความ", "code": "NOT_FOUND" }`
+
+| Status | `code` | ความหมาย |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | ข้อมูลไม่ถูกต้อง |
+| 401 | `UNAUTHORIZED` | ไม่มี key, key ผิด/หมดอายุ/ถูกยกเลิก |
+| 403 | `FORBIDDEN` | scope ไม่พอ หรือ tenant ถูกปิด |
+| 404 | `NOT_FOUND` | ไม่พบ (รวมถึงข้อมูลของ tenant อื่น) |
+| 409 | `CONFLICT` | ซ้ำ สถานะไม่ถูกต้อง หรือสต็อกไม่พอ |
+| 429 | `RATE_LIMITED` | เกินโควตา ดู header `Retry-After` |
+
+### Rate limit
+
+จำกัดต่อ API key แบบ fixed window 1 นาที ค่าเริ่มต้น 60 คำขอ ปรับด้วย `RATE_LIMIT_PER_MINUTE`
+ทุก response มี `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`
+ตัวนับเก็บใน Postgres (ตาราง `RateLimitWindow`) จึงใช้ร่วมกันได้หลาย instance แลกกับการเขียนฐานข้อมูลหนึ่งครั้งต่อ request
+
+### เลขเอกสาร
+
+ใบขาย `SO-YYYYMM-0001` และใบสั่งซื้อ `PO-YYYYMM-0001` เรียงต่อเนื่องต่อ tenant ต่อเดือน (ใช้เวลา UTC)
+
+## การพัฒนา
+
+```bash
+npm test            # vitest กับ Postgres จริง
+npx tsc --noEmit    # ตรวจ type
+npm run lint
+npm run build
+```
+
+เทสต์สร้างและใช้ฐานข้อมูล `<ชื่อฐานใน DATABASE_URL>_test` (เช่น `mini_erp_test`) เอง และ **ปฏิเสธการรัน** ถ้าชื่อฐานไม่ลงท้ายด้วย `_test` เพื่อกันเขียนทับข้อมูลจริง
+กำหนดเองได้ด้วย `TEST_DATABASE_URL`
+
+เปลี่ยน schema: แก้ `prisma/schema.prisma` แล้วรัน `npx prisma migrate dev --name <ชื่อ>`
+
+CI (GitHub Actions) รัน type check, lint, เทสต์ และ build ทุกครั้งที่ push
+
+### ข้อควรรู้บน Windows
+
+- `npm run dev` อาจล้มด้วย `EPERM ... rename ... .next/dev` ถ้าโปรแกรมอื่น (เช่น antivirus) ล็อกไฟล์ใน `.next` — ลองยกเว้นโฟลเดอร์ `.next` หรือใช้ `npm run build && npm start`
+- ถ้า `vitest` แจ้ง `Cannot find native binding` ให้รัน `npm i --no-save @rolldown/binding-win32-x64-msvc@<เวอร์ชันเดียวกับ rolldown>` (บั๊ก optional dependency ของ npm)
