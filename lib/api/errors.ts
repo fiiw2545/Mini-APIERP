@@ -62,6 +62,18 @@ export function handleRouteError(
     return errorResponse(error.status, error.message, error.code);
   }
 
+  // สัญญาณภายในของ Next (เช่น NEXT_PRERENDER_INTERRUPTED ตอนอ่าน request.headers ระหว่าง build)
+  // ต้องปล่อยให้ Next จัดการเอง ห้ามแปลงเป็น 500
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    typeof error.digest === "string" &&
+    error.digest.startsWith("NEXT_")
+  ) {
+    throw error;
+  }
+
   const code = prismaErrorCode(error);
 
   if (code === "P2002" && prismaMessages.P2002) {
