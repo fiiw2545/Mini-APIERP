@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 const endpoints = [
   ["/api/health", "ตรวจสถานะแอปและฐานข้อมูล (ไม่ต้องใช้ API key)"],
   ["/api/products", "สินค้า"],
@@ -6,6 +8,7 @@ const endpoints = [
   ["/api/sales/orders", "ใบขาย: ตัดสต็อก ยกเลิกแล้วคืนสต็อก"],
   ["/api/stock/movements", "ประวัติการเคลื่อนไหวสต็อก"],
   ["/api/reports/stock", "รายงานสต็อกและสินค้าใกล้หมด"],
+  ["/api/alerts/low-stock", "แจ้งเตือนสินค้าใกล้หมด"],
   ["/api/audit-logs", "ประวัติการเปลี่ยนแปลงข้อมูล"],
 ] as const;
 
@@ -21,6 +24,15 @@ export default function Home() {
           </code>
         </p>
       </header>
+
+      <div className="flex gap-3 text-sm">
+        <Link href="/signup" className="rounded bg-zinc-900 px-4 py-2 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900">
+          สมัครเพื่อขอ API key
+        </Link>
+        <Link href="/login" className="rounded border border-zinc-400 px-4 py-2">
+          เข้าสู่ระบบ
+        </Link>
+      </div>
 
       <ul className="flex flex-col divide-y divide-black/[.08] rounded-lg border border-black/[.08] dark:divide-white/[.145] dark:border-white/[.145]">
         {endpoints.map(([path, description]) => (

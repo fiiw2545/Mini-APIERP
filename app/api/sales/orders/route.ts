@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { withAuth } from "@/lib/api/handler";
 import { ApiError } from "@/lib/api/errors";
 import { writeAuditLog } from "@/lib/api/audit";
+import { syncLowStockAlerts } from "@/lib/api/low-stock";
 import { SALES_MONEY_INTEGER_DIGITS } from "@/lib/api/constants";
 import { nextDocumentNumber } from "@/lib/api/document-number";
 import { salesOrderInclude } from "@/lib/api/includes";
@@ -153,6 +154,7 @@ export const POST = withAuth(
         },
       });
 
+      await syncLowStockAlerts(tx, auth.tenantId, saleItems.map((item) => item.productId));
       await writeAuditLog(tx, auth, request, {
         action: "SALES_ORDER_CREATED",
         resourceType: "SalesOrder",

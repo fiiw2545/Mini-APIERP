@@ -15,13 +15,37 @@ export type ApiKeyAuth = {
 };
 
 type ApiKeyCheck =
-  | ({ ok: true; rateLimit: RateLimitResult } & ApiKeyAuth)
+  | ({
+      ok: true;
+      rateLimit: RateLimitResult;
+      expiresAt: Date | null;
+    } & ApiKeyAuth)
   | {
       ok: false;
       status: 401 | 403 | 429;
       error: string;
       headers?: Record<string, string>;
     };
+
+/** เตือนผ่าน header เมื่อ key เหลืออายุไม่เกินจำนวนวันนี้ */
+export const EXPIRY_WARNING_DAYS = 14;
+
+/** header เตือน key ใกล้หมดอายุ (ว่างถ้าไม่มีวันหมดอายุหรือยังเหลืออีกนาน) */
+export function expiryHeaders(expiresAt: Date | null): Record<string, string> {
+  if (!expiresAt) return {};
+
+  const daysLeft = Math.max(
+    0,
+    Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000),
+  );
+
+  if (daysLeft > EXPIRY_WARNING_DAYS) return {};
+
+  return {
+    "X-API-Key-Expires-At": expiresAt.toISOString(),
+    "X-API-Key-Expires-In-Days": String(daysLeft),
+  };
+}
 
 /** อัปเดต lastUsedAt อย่างมากหนึ่งครั้งต่อนาทีต่อ key เพื่อไม่ให้ทุก request ต้องเขียน DB */
 const LAST_USED_REFRESH_MS = 60_000;
@@ -91,6 +115,7 @@ export async function requireApiKey(
     apiKeyId: apiKey.id,
     clientName: apiKey.name,
     tenantId: apiKey.tenantId,
+    expiresAt: apiKey.expiresAt,
     rateLimit,
   };
 }

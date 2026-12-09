@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import prisma from "@/lib/prisma";
 import { hashApiKey } from "@/lib/auth/api-key";
+import { ALL_SCOPES as ALL_SCOPES_SOURCE } from "@/lib/auth/scopes";
 
 /** สร้าง tenant + API key ใหม่ที่ไม่ซ้ำกันในแต่ละเทสต์ (ไม่ต้องล้างฐานข้อมูล) */
 export async function createTenantWithKey(scopes: string[]) {
@@ -47,24 +48,7 @@ export function createSupplier(tenantId: string) {
 }
 
 /** scope ครบทุกตัวที่ API ใช้ ไว้ทดสอบว่าการข้าม tenant ถูกบล็อกแม้มีสิทธิ์เต็ม */
-export const ALL_SCOPES = [
-  "products:read",
-  "products:write",
-  "suppliers:read",
-  "suppliers:write",
-  "purchase-orders:read",
-  "purchase-orders:write",
-  "purchase-orders:confirm",
-  "purchase-orders:cancel",
-  "receipts:write",
-  "sales:read",
-  "sales:write",
-  "sales:cancel",
-  "stock:read",
-  "stock:adjust",
-  "reports:read",
-  "audit:read",
-];
+export const ALL_SCOPES: string[] = [...ALL_SCOPES_SOURCE];
 
 /** สร้าง Request สำหรับเรียก route handler ตรงๆ */
 export function apiRequest(

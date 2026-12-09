@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { withAuth } from "@/lib/api/handler";
 import { ApiError } from "@/lib/api/errors";
 import { writeAuditLog } from "@/lib/api/audit";
+import { syncLowStockAlerts } from "@/lib/api/low-stock";
 import { PRICE_INTEGER_DIGITS } from "@/lib/api/constants";
 import {
   isNonEmptyString,
@@ -95,6 +96,7 @@ export const PATCH = withAuth<{ id: string }>(
         throw new ApiError(404, "Product not found");
       }
 
+      await syncLowStockAlerts(tx, auth.tenantId, [id]);
       await writeAuditLog(tx, auth, request, {
         action: "PRODUCT_UPDATED",
         resourceType: "Product",

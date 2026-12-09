@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { withAuth } from "@/lib/api/handler";
 import { ApiError } from "@/lib/api/errors";
 import { writeAuditLog } from "@/lib/api/audit";
+import { syncLowStockAlerts } from "@/lib/api/low-stock";
 import { purchaseOrderInclude } from "@/lib/api/includes";
 import { appendNote } from "@/lib/api/notes";
 import {
@@ -166,6 +167,7 @@ export const POST = withAuth<{ id: string }>(
         include: purchaseOrderInclude,
       });
 
+      await syncLowStockAlerts(tx, auth.tenantId, movements.map((m) => m.productId));
       await writeAuditLog(tx, auth, request, {
         action: allReceived
           ? "PURCHASE_ORDER_RECEIVED"

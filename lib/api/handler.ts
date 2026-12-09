@@ -1,4 +1,4 @@
-import { requireApiKey, type ApiKeyAuth } from "@/lib/auth/api-key";
+import { expiryHeaders, requireApiKey, type ApiKeyAuth } from "@/lib/auth/api-key";
 import { rateLimitHeaders } from "@/lib/rate-limit";
 import {
   errorResponse,
@@ -48,9 +48,10 @@ export function withAuth<P = Record<string, never>>(
         ctx,
       );
 
-      for (const [name, value] of Object.entries(
-        rateLimitHeaders(auth.rateLimit),
-      )) {
+      for (const [name, value] of Object.entries({
+        ...rateLimitHeaders(auth.rateLimit),
+        ...expiryHeaders(auth.expiresAt),
+      })) {
         response.headers.set(name, value);
       }
 

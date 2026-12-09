@@ -31,7 +31,22 @@ curl http://localhost:3000/api/health
 curl http://localhost:3000/api/products -H "Authorization: Bearer <key>"
 ```
 
-## จัดการ tenant และ API key
+## หน้าเว็บ (Portal)
+
+เจ้าของ tenant สมัครและจัดการ key เองได้ที่ `/signup` → `/dashboard/keys`
+
+- สมัครแล้วระบบสร้าง tenant ของคุณและ session (cookie httpOnly 7 วัน, เก็บเฉพาะ hash ในฐาน) รหัสผ่านเก็บด้วย scrypt ล็อกอินผิดเกิน 10 ครั้งใน 15 นาทีถูกจำกัด
+- สร้าง key: เลือกชื่อ scope และอายุ (ค่าเริ่มต้น **90 วัน**) key แสดง **ครั้งเดียว**
+- หมุน key: กดปุ่ม "หมุน key" ได้ key ใหม่ (ชื่อ/scope เดิม อายุเต็ม 90 วัน) ใช้ได้ทันที ส่วน key เก่ายังใช้ได้ตามช่อง "key เก่าใช้ได้อีก (ชม.)" (ค่าเริ่มต้น 24, ใส่ 0 = ตัดทันที) แล้วนำ key ใหม่ไปใส่ในเว็บที่ใช้งานเอง ระบบไม่ส่ง key ไปให้ที่ใด และไม่มี API ให้ key หมุนตัวเอง
+- `/dashboard/alerts`: ดูและรับทราบแจ้งเตือนสต็อกต่ำ
+- CLI สำหรับผู้ดูแล: `npm run key:rotate -- <id> [graceHours]`
+
+### เตือน key ใกล้หมดอายุ
+
+เมื่อ key เหลืออายุ **14 วันหรือน้อยกว่า** ทุก response จะมี header `X-API-Key-Expires-At` และ `X-API-Key-Expires-In-Days`
+และหน้า `/dashboard/keys` ขึ้นป้ายเตือน (key ที่หมดอายุแล้วได้ `401`)
+
+## จัดการ tenant และ API key (CLI)
 
 | คำสั่ง | ความหมาย |
 | --- | --- |
@@ -63,6 +78,8 @@ key ต้องมี scope ที่ตรงกับ endpoint ไม่เ�
 | POST | `/api/stock/adjustments` | `stock:adjust` (ส่ง `delta` หรือ `newStock` อย่างใดอย่างหนึ่ง และ `note`) |
 | GET | `/api/stock/movements` | `stock:read` |
 | GET | `/api/reports/stock` | `reports:read` |
+| GET | `/api/alerts/low-stock` | `alerts:read` (`?status=open|acknowledged|all`, ค่าเริ่มต้น open) |
+| POST | `/api/alerts/low-stock/{id}/acknowledge` | `alerts:write` |
 | GET | `/api/audit-logs` | `audit:read` |
 
 รายการ (`GET` ที่เป็น list) รองรับ `?page=1&limit=20` (limit สูงสุด 100) และตัวกรองเฉพาะ endpoint เช่น `q`, `isActive`, `status`, `from`, `to`
@@ -111,6 +128,11 @@ curl -X POST http://localhost:3000/api/sales/orders \
 ระบบต่อบรรทัดประวัติท้าย `note` อัตโนมัติทุกครั้งที่ทำรายการ (สร้าง, แก้, ยืนยัน, รับของ, ยกเลิก) ในรูป
 `[2026-12-09 13:42 UTC] <ชื่อ key>: <ทำอะไรไป>` ข้อความที่ผู้ใช้กรอกไว้ไม่ถูกเขียนทับ
 การ `PATCH` `note` ของใบสั่งซื้อจึงเป็นการ **ต่อท้าย** ไม่ใช่แทนที่
+
+### แจ้งเตือนสต็อกต่ำ
+
+สินค้าที่ตั้ง `reorderLevel` มากกว่า 0 เมื่อสต็อกลดถึงหรือต่ำกว่าระดับนั้น (ขาย, ปรับยอด) ระบบเปิด alert หนึ่งรายการต่อสินค้า (ไม่ซ้ำแม้ขายพร้อมกัน)
+alert ปิดเองเมื่อสต็อกกลับมาสูงกว่าระดับ (รับของ คืนของ ปรับขึ้น) หรือปิดด้วยการรับทราบ
 
 ### เลขเอกสาร
 

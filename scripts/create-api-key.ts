@@ -1,7 +1,6 @@
-import { randomBytes } from "node:crypto";
 import "dotenv/config";
 import prisma from "../lib/prisma";
-import { hashApiKey } from "../lib/auth/api-key";
+import { createApiKey, DEFAULT_KEY_DAYS } from "../lib/auth/key-service";
 
 /**
  * สร้าง API key
@@ -11,30 +10,10 @@ import { hashApiKey } from "../lib/auth/api-key";
  */
 async function main() {
   const name = process.argv[2] ?? "local-test-client";
-
-  // key จริงจะแสดงใน terminal ครั้งเดียว
-  const rawKey = `erp_dev_${randomBytes(32).toString("hex")}`;
-
-  // บันทึกเฉพาะ hash ลงฐานข้อมูล
-  const keyHash = hashApiKey(rawKey);
-
-  const scopesArg = process.argv[3] ?? "products:read";
-  const scopes = [
-    ...new Set(
-      scopesArg
-        .split(",")
-        .map((scope) => scope.trim())
-        .filter(Boolean),
-    ),
-  ];
-
-  const expiresInDays = Number(process.argv[4] ?? 90);
-
-  if (!Number.isInteger(expiresInDays) || expiresInDays < 1) {
-    throw new Error("Expiration days must be a positive integer");
-  }
-
+  const scopes = (process.argv[3] ?? "products:read").split(",");
+  const expiresInDays = Number(process.argv[4] ?? DEFAULT_KEY_DAYS);
   const tenantCode = (process.argv[5] ?? "DEFAULT").trim().toUpperCase();
+
   const tenant = await prisma.tenant.findUnique({
     where: { code: tenantCode },
   });
@@ -49,39 +28,22 @@ async function main() {
     throw new Error(`Tenant "${tenantCode}" is inactive`);
   }
 
-  const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000);
-
-  const createdKey = await prisma.$transaction(async (tx) => {
-    const apiKey = await tx.apiKey.create({
-      data: {
-        tenantId: tenant.id,
-        name,
-        keyPrefix: rawKey.slice(0, 16),
-        keyHash,
-        scopes,
-        expiresAt,
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        tenantId: tenant.id,
-        apiKeyId: null,
+  const { apiKey, rawKey } = await prisma.$transaction((tx) =>
+    createApiKey(tx, {
+      tenantId: tenant.id,
+      name,
+      scopes,
+      expiresInDays,
+      actor: {
         clientName: "local-admin-script",
-        action: "API_KEY_CREATED",
-        resourceType: "ApiKey",
-        resourceId: apiKey.id,
         method: "SCRIPT",
         path: "scripts/create-api-key.ts",
-        statusCode: 201,
       },
-    });
+    }),
+  );
 
-    return apiKey;
-  });
-  console.log(`API key record ID: ${createdKey.id}`);
+  console.log(`API key record ID: ${apiKey.id}`);
   console.log(`Tenant: ${tenant.code}`);
-
   console.log(
     "API key created. Copy it now; it will not be stored in plain text:",
   );
@@ -90,7 +52,7 @@ async function main() {
 
 main()
   .catch((error) => {
-    console.error("Failed to create API key:", error);
+    console.error("Failed to create API key:", error.message ?? error);
     process.exitCode = 1;
   })
   .finally(async () => {

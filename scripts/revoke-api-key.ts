@@ -1,5 +1,6 @@
 import "dotenv/config";
 import prisma from "../lib/prisma";
+import { revokeApiKey } from "../lib/auth/key-service";
 
 async function main() {
   const apiKeyId = process.argv[2]?.trim();
@@ -10,65 +11,41 @@ async function main() {
     );
   }
 
-  const result = await prisma.$transaction(async (tx) => {
-    const apiKey = await tx.apiKey.findUnique({
-      where: { id: apiKeyId },
-      select: {
-        id: true,
-        name: true,
-        isActive: true,
-        tenantId: true,
-      },
-    });
-
-    if (!apiKey) {
-      throw new Error(`ไม่พบ API key: ${apiKeyId}`);
-    }
-
-    if (!apiKey.isActive) {
-      return { apiKey, alreadyRevoked: true };
-    }
-
-    const updatedKey = await tx.apiKey.update({
-      where: { id: apiKey.id },
-      data: { isActive: false },
-      select: {
-        id: true,
-        name: true,
-        isActive: true,
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        tenantId: apiKey.tenantId,
-        apiKeyId: null,
-        clientName: "local-admin-script",
-        action: "API_KEY_REVOKED",
-        resourceType: "ApiKey",
-        resourceId: apiKey.id,
-        method: "SCRIPT",
-        path: "scripts/revoke-api-key.ts",
-        statusCode: 200,
-      },
-    });
-
-    return { apiKey: updatedKey, alreadyRevoked: false };
+  const existing = await prisma.apiKey.findUnique({
+    where: { id: apiKeyId },
+    select: { id: true, name: true, isActive: true, tenantId: true },
   });
 
-  if (result.alreadyRevoked) {
-    console.log(`API key "${result.apiKey.name}" ถูกปิดใช้งานอยู่แล้ว`);
+  if (!existing) {
+    throw new Error(`ไม่พบ API key: ${apiKeyId}`);
+  }
+
+  if (!existing.isActive) {
+    console.log(`API key "${existing.name}" ถูกปิดใช้งานอยู่แล้ว`);
     return;
   }
 
-  console.log(`ปิด API key "${result.apiKey.name}" เรียบร้อย`);
-  console.log(`ID: ${result.apiKey.id}`);
-  console.log(`isActive: ${result.apiKey.isActive}`);
+  await prisma.$transaction((tx) =>
+    revokeApiKey(tx, {
+      tenantId: existing.tenantId,
+      keyId: existing.id,
+      actor: {
+        clientName: "local-admin-script",
+        method: "SCRIPT",
+        path: "scripts/revoke-api-key.ts",
+      },
+    }),
+  );
+
+  console.log(`ปิด API key "${existing.name}" เรียบร้อย`);
+  console.log(`ID: ${existing.id}`);
+  console.log("isActive: false");
 }
+
 
 main()
   .catch((error) => {
-    console.error("ปิด API key ไม่สำเร็จ:", error);
+    console.error("ปิด API key ไม่สำเร็จ:", error.message ?? error);
     process.exitCode = 1;
   })
   .finally(async () => {
