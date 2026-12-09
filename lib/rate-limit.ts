@@ -1,9 +1,12 @@
+import prisma from "@/lib/prisma";
+
 /**
- * Fixed-window rate limiter แบบ in-memory ต่อ API key
+ * Fixed-window rate limiter ต่อ API key เก็บตัวนับใน Postgres (ตาราง RateLimitWindow)
+ * จึงใช้ร่วมกันได้ทุก instance / serverless
  *
- * ข้อจำกัด: ตัวนับอยู่ใน memory ของโปรเซสเดียว จึงเหมาะกับการรันเครื่องเดียว/dev
- * ถ้า deploy หลาย instance หรือ serverless ให้ย้ายตัวนับไปที่ Redis/Postgres
- * โดยคง signature ของ checkRateLimit ไว้ (ที่เรียกใช้มีที่เดียวคือ lib/auth/api-key.ts)
+ * ทำงานด้วยคำสั่ง upsert เดียวที่ atomic และใช้เวลาของฐานข้อมูลเป็นหลัก
+ * (ไม่ขึ้นกับนาฬิกาของแต่ละ instance) หนึ่งแถวต่อ key จึงไม่โตเรื่อยๆ
+ * ราคาที่จ่าย: ทุก request มี write หนึ่งครั้ง
  */
 
 export type RateLimitResult = {
@@ -18,14 +21,7 @@ export type RateLimitResult = {
   retryAfterSeconds: number;
 };
 
-type RateLimitWindow = {
-  count: number;
-  resetAt: number;
-};
-
 const DEFAULT_WINDOW_MS = 60_000;
-const windows = new Map<string, RateLimitWindow>();
-let lastSweepAt = 0;
 
 /** เพดานเริ่มต้นอ่านจาก RATE_LIMIT_PER_MINUTE (ค่าเริ่มต้น 60) */
 export function defaultRateLimit(): number {
@@ -34,55 +30,61 @@ export function defaultRateLimit(): number {
   return Number.isInteger(configured) && configured > 0 ? configured : 60;
 }
 
-/** ลบ window ที่หมดอายุแล้ว ไม่ให้ Map โตไม่จำกัด (ทำไม่เกินหนึ่งครั้งต่อ window) */
-function sweepExpired(now: number, windowMs: number) {
-  if (now - lastSweepAt < windowMs) {
-    return;
-  }
+type WindowRow = {
+  count: number;
+  resetEpoch: number;
+  secondsLeft: number;
+};
 
-  lastSweepAt = now;
-
-  for (const [key, value] of windows) {
-    if (now >= value.resetAt) {
-      windows.delete(key);
-    }
-  }
-}
-
-export function checkRateLimit(
+export async function checkRateLimit(
   keyId: string,
   limit = defaultRateLimit(),
   windowMs = DEFAULT_WINDOW_MS,
-): RateLimitResult {
-  const now = Date.now();
+): Promise<RateLimitResult> {
+  const windowSeconds = windowMs / 1000;
 
-  sweepExpired(now, windowMs);
+  // ถ้า window เดิมหมดอายุ → เริ่มนับใหม่ที่ 1, ไม่เช่นนั้นบวกเพิ่มทีละ 1
+  // (นับต่อแม้เกินเพดาน เพื่อให้ตอบ 429 ได้โดยไม่ต้องอ่านซ้ำ; ค่านับรีเซ็ตเมื่อ window หมด)
+  const rows = await prisma.$queryRaw<WindowRow[]>`
+    INSERT INTO "RateLimitWindow" ("keyId", "count", "resetAt")
+    VALUES (
+      ${keyId},
+      1,
+      (now() AT TIME ZONE 'UTC') + make_interval(secs => ${windowSeconds}::float8)
+    )
+    ON CONFLICT ("keyId") DO UPDATE SET
+      "count" = CASE
+        WHEN "RateLimitWindow"."resetAt" <= (now() AT TIME ZONE 'UTC') THEN 1
+        ELSE "RateLimitWindow"."count" + 1
+      END,
+      "resetAt" = CASE
+        WHEN "RateLimitWindow"."resetAt" <= (now() AT TIME ZONE 'UTC')
+          THEN (now() AT TIME ZONE 'UTC') + make_interval(secs => ${windowSeconds}::float8)
+        ELSE "RateLimitWindow"."resetAt"
+      END
+    RETURNING
+      "count",
+      EXTRACT(EPOCH FROM "resetAt")::float8 AS "resetEpoch",
+      EXTRACT(EPOCH FROM ("resetAt" - (now() AT TIME ZONE 'UTC')))::float8 AS "secondsLeft"
+  `;
 
-  let current = windows.get(keyId);
+  const { count, resetEpoch, secondsLeft } = rows[0];
+  const resetEpochSeconds = Math.ceil(resetEpoch);
 
-  if (!current || now >= current.resetAt) {
-    current = { count: 0, resetAt: now + windowMs };
-    windows.set(keyId, current);
-  }
-
-  const resetEpochSeconds = Math.ceil(current.resetAt / 1000);
-
-  if (current.count >= limit) {
+  if (count > limit) {
     return {
       allowed: false,
       limit,
       remaining: 0,
       resetEpochSeconds,
-      retryAfterSeconds: Math.max(1, Math.ceil((current.resetAt - now) / 1000)),
+      retryAfterSeconds: Math.max(1, Math.ceil(secondsLeft)),
     };
   }
-
-  current.count += 1;
 
   return {
     allowed: true,
     limit,
-    remaining: limit - current.count,
+    remaining: limit - count,
     resetEpochSeconds,
     retryAfterSeconds: 0,
   };

@@ -221,6 +221,13 @@ model ApiKey {
   @@index([isActive])
 }
 
+/// ตัวนับ rate limit แบบ fixed window หนึ่งแถวต่อ API key (ใช้ร่วมกันได้ทุก instance)
+model RateLimitWindow {
+  keyId   String   @id
+  count   Int
+  resetAt DateTime
+}
+
 model AuditLog {
   id String @id @default(cuid())
 

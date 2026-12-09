@@ -63,7 +63,7 @@ export async function requireApiKey(
     return { ok: false, status: 403, error: "Insufficient API key scope" };
   }
 
-  const rateLimit = checkRateLimit(apiKey.id);
+  const rateLimit = await checkRateLimit(apiKey.id);
 
   if (!rateLimit.allowed) {
     return {
