@@ -3,6 +3,7 @@ import { withAuth } from "@/lib/api/handler";
 import { ApiError } from "@/lib/api/errors";
 import { writeAuditLog } from "@/lib/api/audit";
 import { purchaseOrderInclude } from "@/lib/api/includes";
+import { appendNote } from "@/lib/api/notes";
 import {
   isNonEmptyString,
   isOptionalString,
@@ -143,9 +144,25 @@ export const POST = withAuth<{ id: string }>(
         (item) => item.receivedQuantity >= item.quantity,
       );
 
+      const receivedTotal = receiptItems.reduce(
+        (sum, item) => sum + item.quantity,
+        0,
+      );
       const updatedOrder = await tx.purchaseOrder.update({
         where: { id },
-        data: { status: allReceived ? "RECEIVED" : "PARTIALLY_RECEIVED" },
+        data: {
+          status: allReceived ? "RECEIVED" : "PARTIALLY_RECEIVED",
+          note: appendNote(
+            order.note,
+            auth.clientName,
+            `รับของ ${receiptItems.length} รายการ รวม ${receivedTotal} ชิ้น เข้าสต็อก → ${
+              allReceived ? "RECEIVED (รับครบ)" : "PARTIALLY_RECEIVED"
+            }` +
+              (typeof note === "string" && note.trim()
+                ? ` (${note.trim()})`
+                : ""),
+          ),
+        },
         include: purchaseOrderInclude,
       });
 

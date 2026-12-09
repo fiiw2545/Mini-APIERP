@@ -4,6 +4,7 @@ import { withAuth } from "@/lib/api/handler";
 import { ApiError } from "@/lib/api/errors";
 import { writeAuditLog } from "@/lib/api/audit";
 import { purchaseOrderInclude } from "@/lib/api/includes";
+import { appendNote } from "@/lib/api/notes";
 import {
   assertProductsUsable,
   parsePurchaseItems,
@@ -99,9 +100,26 @@ export const PATCH = withAuth<{ id: string }>(
         data.supplierId = supplier.id;
       }
 
-      if (hasNote) {
-        data.note = toNullableTrimmed(body.note);
-      }
+      // note เป็นบันทึกประวัติ: ไม่เขียนทับ แต่ต่อท้ายว่าแก้อะไรไป (ข้อความ note ใหม่ถ้ามี)
+      const current = await tx.purchaseOrder.findUniqueOrThrow({
+        where: { id },
+        select: { note: true },
+      });
+      const changes = [
+        hasSupplier ? "เปลี่ยนผู้ขาย" : null,
+        parsed ? `แก้รายการสินค้า (${parsed.items.length} รายการ)` : null,
+        hasNote
+          ? toNullableTrimmed(body.note)
+            ? `หมายเหตุ: ${toNullableTrimmed(body.note)}`
+            : "ล้างหมายเหตุ"
+          : null,
+      ].filter(Boolean);
+
+      data.note = appendNote(
+        current.note,
+        auth.clientName,
+        `แก้ไขใบสั่งซื้อ: ${changes.join(", ")}`,
+      );
 
       if (parsed) {
         await assertProductsUsable(

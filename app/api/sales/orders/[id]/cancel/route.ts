@@ -3,6 +3,7 @@ import { withAuth } from "@/lib/api/handler";
 import { ApiError } from "@/lib/api/errors";
 import { writeAuditLog } from "@/lib/api/audit";
 import { salesOrderInclude } from "@/lib/api/includes";
+import { appendNote } from "@/lib/api/notes";
 import { isOptionalString, parseOptionalJsonBody } from "@/lib/api/request";
 
 /**
@@ -75,6 +76,21 @@ export const POST = withAuth<{ id: string }>(
         });
       }
 
+      const logged = await tx.salesOrder.update({
+        where: { id },
+        data: {
+          note: appendNote(
+            cancelled.note,
+            auth.clientName,
+            `ยกเลิกใบขาย คืนสต็อก ${items.length} รายการ` +
+              (typeof reason === "string" && reason.trim()
+                ? ` (เหตุผล: ${reason.trim()})`
+                : ""),
+          ),
+        },
+        include: salesOrderInclude,
+      });
+
       await writeAuditLog(tx, auth, request, {
         action: "SALES_ORDER_CANCELLED",
         resourceType: "SalesOrder",
@@ -82,7 +98,7 @@ export const POST = withAuth<{ id: string }>(
         statusCode: 200,
       });
 
-      return cancelled;
+      return logged;
     });
 
     return Response.json({ data: order });

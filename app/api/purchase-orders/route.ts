@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/api/errors";
 import { writeAuditLog } from "@/lib/api/audit";
 import { nextDocumentNumber } from "@/lib/api/document-number";
 import { purchaseOrderInclude } from "@/lib/api/includes";
+import { appendNote } from "@/lib/api/notes";
 import {
   assertProductsUsable,
   parsePurchaseItems,
@@ -62,7 +63,11 @@ export const POST = withAuth(
           orderNumber: await nextDocumentNumber(tx, auth.tenantId, "PO"),
           supplierId: supplier.id,
           status: "DRAFT",
-          note: toNullableTrimmed(note),
+          note: appendNote(
+            toNullableTrimmed(note),
+            auth.clientName,
+            `สร้างใบสั่งซื้อ (DRAFT) ${parsed.items.length} รายการ ยอดรวม ${parsed.total.toString()}`,
+          ),
           total: parsed.total,
           items: { create: parsed.items },
         },

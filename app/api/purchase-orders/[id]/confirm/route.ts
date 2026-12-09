@@ -3,6 +3,7 @@ import { withAuth } from "@/lib/api/handler";
 import { ApiError } from "@/lib/api/errors";
 import { writeAuditLog } from "@/lib/api/audit";
 import { purchaseOrderInclude } from "@/lib/api/includes";
+import { appendNote } from "@/lib/api/notes";
 
 export const POST = withAuth<{ id: string }>(
   {
@@ -35,6 +36,18 @@ export const POST = withAuth<{ id: string }>(
         include: purchaseOrderInclude,
       });
 
+      const logged = await tx.purchaseOrder.update({
+        where: { id },
+        data: {
+          note: appendNote(
+            updatedOrder.note,
+            auth.clientName,
+            "ยืนยันใบสั่งซื้อ (DRAFT → ORDERED)",
+          ),
+        },
+        include: purchaseOrderInclude,
+      });
+
       await writeAuditLog(tx, auth, request, {
         action: "PURCHASE_ORDER_CONFIRMED",
         resourceType: "PurchaseOrder",
@@ -42,7 +55,7 @@ export const POST = withAuth<{ id: string }>(
         statusCode: 200,
       });
 
-      return updatedOrder;
+      return logged;
     });
 
     return Response.json({ data: order });

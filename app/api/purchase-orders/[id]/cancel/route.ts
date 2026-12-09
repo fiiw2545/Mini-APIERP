@@ -3,6 +3,7 @@ import { withAuth } from "@/lib/api/handler";
 import { ApiError } from "@/lib/api/errors";
 import { writeAuditLog } from "@/lib/api/audit";
 import { purchaseOrderInclude } from "@/lib/api/includes";
+import { appendNote } from "@/lib/api/notes";
 
 /**
  * ยกเลิกใบสั่งซื้อที่ยังไม่มีการรับของ (DRAFT หรือ ORDERED)
@@ -45,6 +46,18 @@ export const POST = withAuth<{ id: string }>(
         include: purchaseOrderInclude,
       });
 
+      const logged = await tx.purchaseOrder.update({
+        where: { id },
+        data: {
+          note: appendNote(
+            cancelled.note,
+            auth.clientName,
+            "ยกเลิกใบสั่งซื้อ (ยังไม่มีการรับของ)",
+          ),
+        },
+        include: purchaseOrderInclude,
+      });
+
       await writeAuditLog(tx, auth, request, {
         action: "PURCHASE_ORDER_CANCELLED",
         resourceType: "PurchaseOrder",
@@ -52,7 +65,7 @@ export const POST = withAuth<{ id: string }>(
         statusCode: 200,
       });
 
-      return cancelled;
+      return logged;
     });
 
     return Response.json({ data: order });

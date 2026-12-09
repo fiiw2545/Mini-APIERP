@@ -6,6 +6,7 @@ import { writeAuditLog } from "@/lib/api/audit";
 import { SALES_MONEY_INTEGER_DIGITS } from "@/lib/api/constants";
 import { nextDocumentNumber } from "@/lib/api/document-number";
 import { salesOrderInclude } from "@/lib/api/includes";
+import { appendNote } from "@/lib/api/notes";
 import {
   fitsMoney,
   isNonEmptyString,
@@ -141,6 +142,17 @@ export const POST = withAuth(
         createdItems.push(saleItem);
       }
 
+      const logged = await tx.salesOrder.update({
+        where: { id: order.id },
+        data: {
+          note: appendNote(
+            order.note,
+            auth.clientName,
+            `สร้างใบขาย ${createdItems.length} รายการ ยอดรวม ${total.toString()} และตัดสต็อกแล้ว`,
+          ),
+        },
+      });
+
       await writeAuditLog(tx, auth, request, {
         action: "SALES_ORDER_CREATED",
         resourceType: "SalesOrder",
@@ -148,7 +160,7 @@ export const POST = withAuth(
         statusCode: 201,
       });
 
-      return { ...order, items: createdItems };
+      return { ...logged, items: createdItems };
     });
 
     return Response.json({ data: result }, { status: 201 });
